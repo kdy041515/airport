@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta http-equiv="Expires" content="-1">
+        <meta http-equiv="Pragma" content="no-cache">
+        <meta http-equiv="Cache-Control" content="no-cache">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+        <title>INFORMATION</title>
+
+        <link rel="shortcut icon" type="image/x-icon" href="./images/favicons.png">
+
+        <link rel="stylesheet" href="include/css/common.css">
+        <link rel="stylesheet" href="include/css/floor.css">
+
+        <script src="include/js/eltovway/eltovway.js"></script>
+        <script src="include/js/jquery-3.7.0.js"></script>
+        <script src="include/js/jquery.xml2json.js"></script>
+        <script src="include/js/pinchzoom.js"></script>
+        <script src="include/js/TweenMax.min.js"></script>
+    </head>
+
+
+    <body>
+        <!-- CONTENTS START //-->
+        <div>
+            <!-- MAP START //-->
+            <div id="mapArea" class="map_area">
+                <div id="mapContainer" class="map_main"></div>
+
+                <div class="popup_security" style="display: none;">
+                    <div class="popup_base">
+                        <div class="popup_box">
+                            <div class="security_info">
+                                <div class="security_title">
+                                    <h3>
+                                        <img src="./images/security.svg" alt="보안검색대 통과 아이콘">
+                                        <span class="security_desc lang_code_names">보안검색대 통과</span>
+                                        <span class="transfer_desc lang_code_names">환승게이트 통과</span>
+                                    </h3>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!--TODO 매장리스트-->
+                <div class="floor_category_area" style="display: none;">
+                    <div class="category_title_area open">
+                        <h3 class="category_title">시설목록</h3>
+                        <button><img src="images/arrow_down.svg" alt="펼쳐보기"></button>
+                    </div>
+                    <ul class="category_result">
+                        <li><button>약 20자 이상은 말줄임표⋯ 약 20자 이상은 말줄임표⋯ 약 20자 이상은 말줄임표⋯ </button></li>
+                        <li class="active"><button>CU편의점(T2)</button></li>
+                        <li><button>GS25편의점(T2)</button></li>
+                        <li><button>다나누리(한국식료품점)(T2)</button></li>
+                        <li><button>다나누리(한국식료품점)(T2)</button></li>
+                        <li><button>다나누리(한국식료품점)(T2)</button></li>
+                        <li><button>다나누리(한국식료품점)(T2)</button></li>
+                        <li><button>다나누리(한국식료품점)(T2)</button></li>
+                        <li><button>다나누리(한국식료품점)(T2)</button></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <!-- CONTENTS END //-->
+
+
+    </body>
+</html>
+
+<script>
+  const urlParams = new URLSearchParams(window.location.search);
+  const kioskCode = urlParams.get("kiosk_code");
+  /* 배포시 수정 */
+  // const serverHost = "http://10.4.208.71:10180";
+  const serverHost = "http://127.0.0.1:5500";
+  //const contentsURL = `${serverHost}/user/xml/kiosk_contents.jsp?kiosk_code=${kioskCode}`; TODO 원본
+  //const routeUrl = `${serverHost}/t2/system/route/getRouteXml`; TODO 원본
+
+  const contentsURL = `/xml/kiosk_contents.xml`; // XXX 테스용
+  const routeUrl = `/xml/getRoute.xml`; // XXX 테스용
+
+  let MapContainer = document.getElementById("mapContainer");
+
+  let param = {
+    kioskCode: kioskCode,
+    mapContainer: MapContainer,
+    canvasLineYn: "N", // Y이면 선, N이면 점
+    canvasColor: "#FF0080",
+    securityTime: 20, // 보안구역 소요시간(분 단위)
+    eleTime: 10, // 엘리베이터 소요시간(분 단위)
+    escTime: 10, // 보안구역 소요시간(분 단위)
+    defaultMapRate: 0.8, // 기본 scale
+    smallMapRate: 0.3, // 전체 지도 표출 scale
+    bigMapRate: 1.0, // 도착지 확대 scale
+  };
+  let eltovMap = new eltovway.Maps(param);
+
+  //NEW수정 처음에 진입하면 floor 이벤트 실행되는데 data로드전에 메세지가 먼저 들어오면 에러발생 -> awiat로 해결
+  window.addEventListener("DOMContentLoaded", function () {
+    window.mapInitPromise = eltovMap.init();
+  });
+
+  // iframe(부모창)에서 호출된 메시지
+  //NEW수정 async 추가 아래 if window promis 추가
+  window.addEventListener("message", async function (e) {
+    
+    if (window.mapInitPromise) {
+      await window.mapInitPromise;
+    }
+
+    /* 부모창에서 호출된 메시지를 자식창에서 받는 부분 */
+    switch (e.data.sect) {
+      // 길안내
+      case "WAYFIND":
+        // 길안내 데이터 전달 팝업
+        onClickPopUpWayFind(e.data.sect, e.data.type, e.data.id);
+        break;
+
+      // 현재 위치
+      case "MYLOCATION":
+        eltovMap.loadCurrent(); // 현재 위치 함수 호출
+        break;
+
+      // 매장 팝업
+      case "STOREPOPUP":
+        // 매장 데이터 전달 팝업
+        onClickPopUpStoreInfo(e.data.type, e.data.id, true);
+        break;
+
+      // 편의시설
+      case "FACILITY":
+        // 편의 시설 데이터 전달 팝업
+        //NEW수정 퀵 클릭 현재 일반/면세구역 e.data.locationId 추가
+        onClickPopUpFacility(e.data.floor, e.data.type, e.data.midCategory, e.data.bigCategory, e.data.locationId);
+        console.log('vv',e.data.floor, e.data.type, e.data.midCategory, e.data.bigCategory, e.data.locationId)
+        break;
+
+      // 대분류
+      case "BIGCATEGORY":
+        // 대분류에 해당하는 상점 데이터 전달 함수
+        //NEW수정 대분류 클릭 시 상점 노출하는 기능에 일반/면세 구분 같이 전달 후 해당 구역 상점만 표시
+        //카테고리, 현재 층, 현재 일반/면세
+        console.log(e.data,'e.datae.datae.datae.datae.datae.datae.datae.data')
+        eltovMap.setStoreIconAllShow(e.data.bigCategory, e.data.floor, e.data.locationId);
+        break;
+
+      // 층 변경
+      case "FLOOR":
+        // KIOSK_CONTENTS.XML의 키오스크 층과 데이터에서 받은 층이 동일하면
+        console.log(eltovMap,'🤣')
+        if (eltovMap.header.KIOSK_FLOOR.text === e.data.type) {
+          eltovMap.loadCurrent(); // 현재 위치 함수 호출
+        } else {
+          eltovMap.onClickFloorbtn(e.data.type); // 아닐 경우에 층버튼 클릭 함수 호출
+        }
+        break;
+
+      // 언어 변경
+      case "LANG":
+        eltovMap.setMainLang(e.data.type); // 언어 변경 함수 호출
+        break;
+
+      // 닫기 버튼 시 지도 초기화
+      case "CLOSE":
+        eltovMap.loadCurrent(); // 현재 위치 함수 호출
+        break;
+    }
+  });
+  
+  //편의 시설(AED, 유아휴게실, 흡연실, 화장실) 클릭시
+  //NEW수정 퀵 클릭 현재 일반/면세구역만
+  function onClickPopUpFacility(floorCode, type, midCate, bigCate, locationId) {
+    if (bigCate !== "109") return;
+    // 해당 PUBLIC_CODE의 아이콘 이벤트 함수 호출
+    midCate ? eltovMap.onClickPubIcon(floorCode, midCate, locationId) : '';
+  }
+  //스토어 정보 클릭시
+  function onClickPopUpStoreInfo(type, id, isIframe) {
+    //NEW수정 층 버튼 클릭 -> 카테고리 3차까지 선택 -> 우측 상단 아이템 클릭 하고 팝업 닫으면 층 버튼하고 매칭이 안되서 해당 기능 삭제
+    //eltovMap.loadCurrent(); // 현재 위치 함수 호출
+    // 전달 받은 스토어 아이디와 TRUE(위치안내 버튼 O) / FALSE(위치안내 버튼 X)값 전달
+    eltovMap.onClickInfoStoreById(id, isIframe);
+  }
+
+  // 길안내 버튼 클릭시
+  function onClickPopUpWayFind(p_sect, p_type, id) {
+    // 전달 받은 타입의 길안내 이벤트
+    if(p_type === 'TRANSFER_FLIGHT'){
+      const flightRouteObj = eltovMap.storeRouteList.find(item => item.gate_no === id);
+      eltovMap.wayfindById(flightRouteObj.id);
+    } else if (p_type === "PARK" ) {
+      eltovMap.wayfindParkById(id); // 해당 주차ID 전달하여 길안내 시작
+    } else {
+      eltovMap.wayfindById(id); //  상점 아이디 전달하여 길안내 시작
+    }
+  }
+</script>
